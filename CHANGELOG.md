@@ -10,6 +10,10 @@
 
 ### Added
 
+- Decode received Dooya 40-bit frames without raw learning and publish them on
+  `rf/received` as `format: dooya`, with a 350 ms repeat guard. Existing
+  RCSwitch/motion decoding and receiver timing are unchanged.
+
 - An optional native Wake-on-LAN action sends a television magic packet from
   the ESP8266's Wi-Fi network. Its target MAC is supplied privately through
   `!secret`; the RF package and existing node behavior are unchanged by default.

@@ -194,6 +194,39 @@ detection; reception gaps or collisions can still split a hold into multiple
 presses. Fast repeated presses within the quiet interval may be combined.
 No received event causes an RF transmission.
 
+## Dooya receive events
+
+A received Dooya 40-bit frame is published on `rf/received` with
+`format: dooya` and without enabling raw learning:
+
+```json
+{
+  "schema": 1,
+  "source": "rf",
+  "origin": "radio",
+  "format": "dooya",
+  "frequency_mhz": 433.92,
+  "boot_id": "0123456789abcdef",
+  "sequence": 2,
+  "event_id": "rf:0123456789abcdef:2",
+  "uptime_ms": 123456,
+  "remote_id": 1193046,
+  "channel": 1,
+  "button": 1,
+  "check": 2,
+  "bits": 40,
+  "code": "0001001000110100010101100000000110000010"
+}
+```
+
+The synthetic values above identify fields, not a real remote. The decoder
+accepts the normal receiver capture where the 4 ms idle threshold clips the
+5 ms header mark, and also a complete frame with the header. Copies of the same
+40-bit tuple are suppressed until 350 ms of silence, with a bounded 16-entry
+history like the RM433 guard. Different buttons, unknown remotes, and malformed
+frames are not emitted as Dooya events. TX suppression and MQTT offline behavior
+remain unchanged; a decoded event never causes an RF transmission by itself.
+
 ## Native RM433 button events
 
 The package exposes one native ESPHome event entity named **RM433 Button**, with
