@@ -131,11 +131,15 @@ code.
 
 The preserved 4 ms idle threshold is shorter than the native Dooya encoder's
 5 ms leading mark. The existing capture path can therefore omit that header
-from a recorded data segment. This change deliberately does not adjust
-receive timing or add a Dooya decoder to the MQTT receive bridge, because that
-would also change reception of the existing motion sensors. Interpret partial
-captures with the framing limitation in mind and verify command fields from
-repeated captures rather than treating one fragment as authoritative.
+from a recorded data segment. The receive bridge recognizes this normal
+81-pulse form (header-low space plus 40 marks and 39 spaces, ending with the
+idle tail) and also accepts a complete frame with the header mark. It publishes
+`format: dooya` on `rf/received` with `remote_id`, `channel`, `button`,
+`check`, `bits: 40`, and the 40-bit binary `code`. Repeated copies of the same
+Dooya tuple are suppressed until 350 ms of silence. This does not change the
+receive timing, filter, idle threshold, RCSwitch decoding, or existing motion
+sensors. It also does not automatically retransmit a received command; Home
+Assistant callers decide what to do with the decoded event.
 
 This is support for this Dooya frame format, not a claim of compatibility with
 all Dooya-branded products, rolling-code systems, other modulation schemes, or

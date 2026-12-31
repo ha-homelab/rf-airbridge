@@ -190,6 +190,28 @@ int main() {
   esphome::test_now = 100;
   assert(receiver.on_receive(rm433, sink) == ReceiveResult::REPEAT_SUPPRESSED);
 
+  // Dooya frames are decoded without raw learning and suppress their repeats.
+  esphome::remote_base::RawTimings dooya;
+  const uint64_t dooya_code = (uint64_t{13908225} << 16) | (uint64_t{163} << 8) | (5U << 4) | 5U;
+  dooya.push_back(-1500);
+  for (int bit = 39; bit >= 0; --bit) {
+    const bool one = (dooya_code & (uint64_t{1} << bit)) != 0;
+    dooya.push_back(one ? 750 : 350);
+    if (bit > 0)
+      dooya.push_back(one ? -350 : -750);
+  }
+  dooya.push_back(-4000);
+  esphome::test_now = 1000;
+  assert(receiver.on_receive(dooya, sink, false) == ReceiveResult::DECODED_PUBLISHED);
+  assert(sink.messages.back().topic == "rf/received");
+  std::cout << sink.messages.back().payload << '\n';
+  for (int i = 0; i < 10; ++i) {
+    esphome::test_now += 100;
+    assert(receiver.on_receive(dooya, sink, false) == ReceiveResult::REPEAT_SUPPRESSED);
+  }
+  esphome::test_now += 350;
+  assert(receiver.on_receive(dooya, sink, false) == ReceiveResult::DECODED_PUBLISHED);
+
   rf_bridge::Receiver invalid_source("invalid\"source");
   assert(invalid_source.on_receive(known, sink) == ReceiveResult::INVALID_CONFIGURATION);
   rf_bridge::Receiver too_long("abcdefghijklmnopqrstuvwxyz1234567");
@@ -283,6 +305,16 @@ class ReceiverContractTest(unittest.TestCase):
         self.assertEqual(event["code"], "000000000000000000000101")
         self.assertEqual(event["value"], "5")
         self.assertEqual(event["pulse_length_us"], 240)
+
+    def test_dooya_is_decoded_without_raw_learning_and_has_distinct_format(self):
+        event = self.messages[6]
+        self.assertEqual(event["format"], "dooya")
+        self.assertEqual(event["remote_id"], 13908225)
+        self.assertEqual(event["channel"], 163)
+        self.assertEqual(event["button"], 5)
+        self.assertEqual(event["check"], 5)
+        self.assertEqual(event["bits"], 40)
+        self.assertEqual(event["code"], f"{13908225:024b}{163:08b}{5:04b}{5:04b}")
 
 
 if __name__ == "__main__":

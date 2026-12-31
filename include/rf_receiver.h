@@ -3,6 +3,7 @@
 #include "esphome/components/remote_base/rc_switch_protocol.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
+#include "dooya_protocol.h"
 #include "rm433_protocol.h"
 
 #include <cinttypes>
@@ -27,6 +28,7 @@ enum class ReceiveResult {
   DECODED_PUBLISHED,
   RAW_PUBLISHED,
   RM433_RATE_LIMITED,
+  DOOYA_RATE_LIMITED,
 };
 
 class Receiver {
@@ -37,6 +39,8 @@ class Receiver {
   static constexpr size_t MAX_PAYLOAD_BYTES = 2560;
   static constexpr uint32_t RM433_QUIET_MS = 350;
   static constexpr size_t MAX_RM433_CODES = 16;
+  static constexpr uint32_t DOOYA_QUIET_MS = 350;
+  static constexpr size_t MAX_DOOYA_CODES = 16;
 
   // Arguments must have static lifetime, normally string literals. source is a
   // short identifier (1-32 ASCII letters/digits/_/-), not an arbitrary label.
@@ -106,6 +110,37 @@ class Receiver {
     if (!mqtt_connected)
       return ReceiveResult::OFFLINE;
 
+    DooyaFrame dooya;
+    if (decode_dooya_40(timings, dooya, this->tolerance_percent_)) {
+      const uint32_t now = (esphome::millis)();
+      DooyaHistoryEntry *available = nullptr;
+      for (auto &entry : this->dooya_history_) {
+        const bool active = entry.seen && static_cast<uint32_t>(now - entry.last_ms) < DOOYA_QUIET_MS;
+        if (entry.seen && entry.code == dooya.code) {
+          entry.last_ms = now;
+          if (active)
+            return ReceiveResult::REPEAT_SUPPRESSED;
+          available = &entry;
+          break;
+        }
+        if (!active && available == nullptr)
+          available = &entry;
+      }
+      if (available == nullptr)
+        return ReceiveResult::DOOYA_RATE_LIMITED;
+      *available = {dooya.code, now, true};
+      char binary[41];
+      for (uint8_t bit = 0; bit < 40; ++bit)
+        binary[bit] = (dooya.code & (uint64_t{1} << (39 - bit))) ? '1' : '0';
+      binary[40] = '\0';
+      this->begin_payload_("dooya", now);
+      this->append_(",\"remote_id\":%" PRIu32 ",\"channel\":%u,\"button\":%u,\"check\":%u,"
+                    "\"bits\":40,\"code\":\"%s\"}",
+                    dooya.remote_id, static_cast<unsigned>(dooya.channel),
+                    static_cast<unsigned>(dooya.button), static_cast<unsigned>(dooya.check), binary);
+      return this->publish_(mqtt, this->decoded_topic_, ReceiveResult::DECODED_PUBLISHED);
+    }
+
     esphome::remote_base::RemoteReceiveData input(
         timings, this->tolerance_percent_, esphome::remote_base::TOLERANCE_MODE_PERCENTAGE);
     for (uint8_t protocol = 1; protocol <= 8; protocol++) {
@@ -158,6 +193,11 @@ class Receiver {
  private:
   struct Rm433HistoryEntry {
     uint32_t code{0};
+    uint32_t last_ms{0};
+    bool seen{false};
+  };
+  struct DooyaHistoryEntry {
+    uint64_t code{0};
     uint32_t last_ms{0};
     bool seen{false};
   };
@@ -231,6 +271,7 @@ class Receiver {
   uint32_t boot_low_{0};
   uint32_t last_raw_attempt_ms_{0};
   Rm433HistoryEntry rm433_history_[MAX_RM433_CODES]{};
+  DooyaHistoryEntry dooya_history_[MAX_DOOYA_CODES]{};
   size_t used_{0};
   bool boot_initialized_{false};
   bool raw_attempted_{false};
